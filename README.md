@@ -1,6 +1,6 @@
-# Belge Merkezi – DWG görüntüleyici (açık kaynak)
+# OPENALL – DWG görüntüleyici (açık kaynak)
 
-Android uygulaması **Belge Merkezi**'nin içindeki DWG görüntüleyicinin, uygulamada kullanılan haliyle tam kaynağı.
+Android uygulaması **OPENALL**'un (eski adı Belge Merkezi) içindeki DWG görüntüleyicinin, uygulamada kullanılan haliyle tam kaynağı.
 DWG dosyası bir WebView içinde, telefonda açılır; internete gönderilmez.
 
 Lisans: **GNU GPL sürüm 3** ([LICENSE](LICENSE)). Hiçbir garanti verilmez.
