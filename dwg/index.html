@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>DWG</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1e1e1e; overflow: hidden; touch-action: none; }
+  body.light { background: #ffffff; }
+  #c { display: block; position: fixed; left: 0; top: 0; }
+  #m { font: 16px sans-serif; color: #ddd; padding: 24px; position: fixed; left: 0; top: 0; }
+  body.light #m { color: #333; }
+  #bar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: none; gap: 6px; align-items: center;
+         background: rgba(40,40,40,0.85); color: #eee; border-radius: 18px; padding: 4px 6px; font: 14px sans-serif; z-index: 2; white-space: nowrap; }
+  #bar button { background: none; border: 0; color: #9fc3ff; font: 15px sans-serif; padding: 6px 10px; }
+  body.light #bar { background: rgba(240,240,240,0.92); color: #222; }
+  body.light #bar button { color: #1a56c8; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="m">Çizim okunuyor…</div>
+<div id="bar"><button onclick="sheetStep(-1)">◀</button><span id="sh"></span><button onclick="sheetStep(1)">▶</button><button id="all" onclick="sheetAll()">Tümü</button></div>
+<script>
+  // Android köprüsü: aşama bildirimi + sonuç. Modül yüklenemezse bile hata bildirilsin diye klasik script.
+  window.report = (ok, info) => {
+    if (window.__done) return; window.__done = true; // yalnız ilk sonuç (sonraki önemsiz hatalar çizimi kapatmasın)
+    try { window.Android && window.Android.done(ok, String(info)); } catch (e) {}
+  };
+  window.stage = (t) => {
+    const m = document.getElementById('m'); if (m) m.textContent = t;
+    try { window.Android && window.Android.stage(String(t)); } catch (e) {}
+  };
+  window.__light = false;
+  window.setLight = (on) => {
+    window.__light = !!on;
+    document.body.classList.toggle('light', !!on);
+    if (window.viewer) window.viewer.setLight(!!on);
+  };
+  window.fitView = () => { if (window.viewer) { window.viewer.fit(); window.viewer.draw(); } };
+  // PDF için: her pafta (yoksa tüm çizim) yüksek çözünürlüklü PNG sayfa olarak Android'e parça parça gönderilir
+  window.exportPng = async () => {
+    try {
+      const v = window.viewer;
+      if (!v) { window.Android.png('hata: çizim yok'); return; }
+      const n = v.sc.sheets && v.sc.sheets.length ? v.sc.sheets.length : 0;
+      const list = n ? [...Array(n).keys()] : [-1];
+      for (const idx of list) {
+        window.Android.stage('PDF hazırlanıyor… ' + (idx < 0 ? '' : (idx + 1) + '/' + n));
+        await new Promise((r) => setTimeout(r, 0));
+        const url = v.exportPng(n ? 3300 : 4200, idx);
+        if (!url) continue;
+        const b64 = url.substring(url.indexOf(',') + 1);
+        window.Android.pageBegin();
+        const N = 512 * 1024;
+        for (let i = 0; i < b64.length; i += N) window.Android.pngChunk(b64.substring(i, i + N));
+        window.Android.pageEnd();
+      }
+      window.Android.png('ok');
+    } catch (e) { try { window.Android.png('hata: ' + e.message); } catch (_) {} }
+  };
+  // Pafta çubuğu (yan yana dizilmiş paftalı çizimlerde)
+  window.sheetStep = (d) => { const v = window.viewer; if (v) v.showSheet((v.sheet < 0 ? -1 : v.sheet) + d); };
+  window.sheetAll = () => { const v = window.viewer; if (v) v.showSheet(v.sheet < 0 ? 0 : -1); };
+  window.addEventListener('error', (e) => report(false, 'betik hatası: ' + (e.message || e)));
+  window.addEventListener('unhandledrejection', (e) => report(false, 'hata: ' + ((e.reason && e.reason.message) || e.reason)));
+</script>
+<script type="module">
+  const t0 = performance.now();
+  const sec = (a, b) => ((b - a) / 1000).toFixed(1);
+  try {
+    stage('Okuyucu yükleniyor…');
+    const [{ LibreDwg, Dwg_File_Type }, { buildScene, Viewer }] = await Promise.all([import('./dist/libredwg-web.js'), import('./dwg-canvas.js')]);
+    const ld = await LibreDwg.create('./wasm');
+    const t1 = performance.now();
+    stage('Dosya okunuyor…');
+    const buf = await (await fetch('/file/current.dwg')).arrayBuffer();
+    const dwg = ld.dwg_read_data(buf, Dwg_File_Type.DWG);
+    if (!dwg) throw new Error('dosya okunamadı');
+    stage('Çizim hazırlanıyor…');
+    const db = ld.convert(dwg);
+    try { ld.dwg_free(dwg); } catch (e) {}
+    const t2 = performance.now();
+    stage('Çiziliyor…');
+    await new Promise((r) => setTimeout(r, 0));
+    const scene = buildScene(db);
+    if (!scene.bounds) throw new Error('çizimde görünür nesne yok');
+    const t3 = performance.now();
+    document.getElementById('m').remove();
+    window.viewer = new Viewer(document.getElementById('c'), scene);
+    if (window.__light) window.viewer.setLight(true);
+    if (scene.sheets && scene.sheets.length) {
+      const bar = document.getElementById('bar');
+      bar.style.display = 'flex';
+      const upd = (i, n) => {
+        document.getElementById('sh').textContent = i < 0 ? 'Tümü (' + n + ' pafta)' : 'Pafta ' + (i + 1) + ' / ' + n;
+        document.getElementById('all').textContent = i < 0 ? 'Paftalar' : 'Tümü';
+      };
+      window.viewer.onSheet = upd;
+      upd(window.viewer.sheet, scene.sheets.length);
+    }
+    const t4 = performance.now();
+    report(true, scene.count + ' nesne · ' + sec(t0, t4) + ' sn (yükleme ' + sec(t0, t1) + ', okuma ' + sec(t1, t2) + ', hazırlık ' + sec(t2, t3) + ', çizim ' + sec(t3, t4) + ')' + (scene.truncated ? ' · çok büyük, kısmen' : ''));
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    stage('Çizim açılamadı: ' + msg);
+    report(false, msg);
+  }
+</script>
+</body>
+</html>
